@@ -1,0 +1,30 @@
+name: Build Tablet DAW
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Rust toolchains
+        run: |
+          rustup toolchain install stable nightly --component rust-src
+          rustup target add wasm32-unknown-unknown --toolchain stable
+          rustup target add wasm32-unknown-unknown --toolchain nightly
+          sudo apt-get update && sudo apt-get install -y binaryen
+      - run: npm ci
+      - name: Build studio
+        env:
+          CI: "false"
+        run: npm run build
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy packages/app/studio/dist --project-name=tablet-daw --branch=main
