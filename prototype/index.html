@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tablet DAW Prototype</title>
+<style>
+:root{--bg:#1c1e22;--panel:#2a2d33;--panel2:#343842;--ink:#e8eaf0;--muted:#9aa3b2;--accent:#4da3ff;--green:#37c978;--yellow:#f5c542}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;gap:10px;align-items:center;padding:12px 16px;background:var(--panel);flex-wrap:wrap}
+h1{font-size:18px;margin:0 12px 0 0}button{background:var(--panel2);color:var(--ink);border:1px solid #454b57;border-radius:8px;padding:9px 14px;font-size:15px;cursor:pointer}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+button.on{background:var(--yellow);color:#222}.lcd{font-family:ui-monospace,monospace;background:#101216;padding:8px 14px;border-radius:8px;font-size:18px;color:var(--green)}
+label{color:var(--muted);font-size:14px}input[type=number]{width:64px;background:#101216;color:var(--ink);border:1px solid #454b57;border-radius:6px;padding:7px}
+#ruler{height:28px;background:#23262c;position:relative;margin-left:230px;border-bottom:1px solid #3a3f49;overflow:hidden}
+#ruler span{position:absolute;top:5px;font-size:12px;color:var(--muted);border-left:1px solid #3a3f49;padding-left:4px}
+#tracks{position:relative}.track{display:flex;border-bottom:1px solid #31363f;min-height:92px}
+.head{width:230px;flex:0 0 230px;background:var(--panel);padding:10px;border-right:1px solid #3a3f49}
+.head b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:8px}
+.head .row{display:flex;gap:6px;align-items:center;margin-top:6px}.head button{padding:4px 9px;font-size:13px}
+.head input[type=range]{flex:1}.lane{flex:1;position:relative;background:repeating-linear-gradient(90deg,#22252b 0,#22252b 99px,#2c3038 100px);overflow:hidden;cursor:pointer}
+canvas.wave{position:absolute;left:0;top:8px;height:76px}
+#playhead{position:absolute;top:0;bottom:0;width:2px;background:var(--yellow);left:230px;pointer-events:none;z-index:5}
+#empty{padding:48px;text-align:center;color:var(--muted)}footer{padding:12px 16px;color:var(--muted);font-size:14px}
+#piano{display:none;background:var(--panel);margin:12px 16px;border-radius:12px;padding:12px}#piano canvas{width:100%;height:220px;background:#17191e;border-radius:8px}
+@media(max-width:700px){.head{width:150px;flex-basis:150px}#ruler{margin-left:150px}#playhead{left:150px}}
+</style></head><body>
+<header><h1>Tablet DAW</h1>
+<button class="primary" id="play">▶ Play</button><button id="stop">■ Stop</button>
+<div class="lcd" id="clock">1.1.1 · 0:00.0</div>
+<label>Tempo <input type="number" id="bpm" value="120" min="40" max="240"></label>
+<button id="metro">Metronome</button>
+<label>Zoom <input type="range" id="zoom" min="20" max="200" value="60"></label>
+<button id="demo">Load demo tracks</button>
+<label class="btn"><button id="importBtn">Import stems / MIDI</button><input type="file" id="files" multiple accept="audio/*,.wav,.aiff,.aif,.mp3,.m4a,.mid,.midi" hidden></label>
+</header>
+<div id="ruler"></div>
+<main id="tracks"><div id="playhead"></div><div id="empty">Import WAV/AIFF stems exported from Logic, or load the demo tracks.<br>Drop files anywhere on this page.</div></main>
+<section id="piano"><h3 style="margin:4px 0 10px">Piano roll (imported MIDI)</h3><canvas id="pianoCanvas" width="1200" height="220"></canvas><div id="midiInfo" style="color:var(--muted);margin-top:8px"></div></section>
+<footer>Prototype of the Android tablet DAW: multitrack playback, mixer, waveforms, MIDI view. Logic interchange is via exported stems + MIDI; see the companion bridge in this repo.</footer>
+<script>
+const ctx=new (window.AudioContext||window.webkitAudioContext)();
+let tracks=[],playing=false,startAt=0,startOffset=0,raf=null,metroOn=false,metroTimer=null,nextClick=0,beat=0;
+const $=id=>document.getElementById(id), pxPerSec=()=>+$('zoom').value, bpm=()=>+$('bpm').value;
+function fmt(t){const b=t*bpm()/60,bar=Math.floor(b/4)+1,bt=Math.floor(b%4)+1;return `${bar}.${bt}.1 · ${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}.${Math.floor(t%1*10)}`}
+function ruler(){const r=$('ruler');r.innerHTML='';const spb=60/bpm()*4;for(let i=0;i<64;i++){const s=document.createElement('span');s.style.left=(i*spb*pxPerSec())+'px';s.style.width=(spb*pxPerSec())+'px';s.textContent=i+1;r.appendChild(s)}}
+function drawWave(t){const c=t.canvas,d=t.buffer.getChannelData(0),w=Math.max(60,Math.floor(t.buffer.duration*pxPerSec()));c.width=w;c.style.width=w+'px';const g=c.getContext('2d');g.fillStyle=t.color;const step=Math.ceil(d.length/w);for(let x=0;x<w;x++){let m=0;for(let i=0;i<step;i+=Math.max(1,step>>4))m=Math.max(m,Math.abs(d[x*step+i]||0));const h=Math.max(2,m*72);g.fillRect(x,(76-h)/2,1,h)}}
+function addTrack(name,buffer,color){const colors=['#4da3ff','#37c978','#f5c542','#ff7a59','#b388ff','#4dd0e1'];color=color||colors[tracks.length%colors.length];
+ const el=document.createElement('div');el.className='track';
+ el.innerHTML=`<div class="head"><b title="${name}">${name}</b><div class="row"><button class="mute">M</button><button class="solo">S</button></div><div class="row"><label>Vol</label><input type="range" class="vol" min="0" max="1.25" step="0.01" value="0.9"></div><div class="row"><label>Pan</label><input type="range" class="pan" min="-1" max="1" step="0.01" value="0"></div></div><div class="lane"><canvas class="wave"></canvas></div>`;
+ $('empty')?.remove();$('tracks').appendChild(el);
+ const gain=ctx.createGain(),pan=ctx.createStereoPanner();gain.connect(pan).connect(ctx.destination);
+ const t={name,buffer,color,canvas:el.querySelector('canvas'),gain,pan,src:null,muted:false,solo:false,vol:0.9};
+ el.querySelector('.vol').oninput=e=>{t.vol=+e.target.value;applyMix()};
+ el.querySelector('.pan').oninput=e=>pan.pan.value=+e.target.value;
+ el.querySelector('.mute').onclick=e=>{t.muted=!t.muted;e.target.classList.toggle('on',t.muted);applyMix()};
+ el.querySelector('.solo').onclick=e=>{t.solo=!t.solo;e.target.classList.toggle('on',t.solo);applyMix()};
+ el.querySelector('.lane').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();seek((e.clientX-r.left)/pxPerSec())};
+ tracks.push(t);drawWave(t);applyMix();return t}
+function applyMix(){const anySolo=tracks.some(t=>t.solo);tracks.forEach(t=>t.gain.gain.value=(t.muted||(anySolo&&!t.solo))?0:t.vol)}
+function pos(){return playing?startOffset+(ctx.currentTime-startAt):startOffset}
+function tick(){const t=pos();$('clock').textContent=fmt(t);$('playhead').style.transform=`translateX(${t*pxPerSec()}px)`;if(playing)raf=requestAnimationFrame(tick)}
+function startSources(offset){tracks.forEach(t=>{stopSrc(t);if(offset<t.buffer.duration){const s=ctx.createBufferSource();s.buffer=t.buffer;s.connect(t.gain);s.start(0,offset);t.src=s}})}
+function stopSrc(t){try{t.src?.stop()}catch(e){}t.src=null}
+async function play(){await ctx.resume();if(playing){startOffset=pos();playing=false;tracks.forEach(stopSrc);$('play').textContent='▶ Play';cancelAnimationFrame(raf);stopMetro();tick();return}
+ playing=true;startAt=ctx.currentTime;startSources(startOffset);$('play').textContent='⏸ Pause';tick();startMetro()}
+function seek(t){startOffset=Math.max(0,t);if(playing){startAt=ctx.currentTime;startSources(startOffset);beat=Math.floor(startOffset*bpm()/60);nextClick=ctx.currentTime}tick()}
+$('play').onclick=play;$('stop').onclick=()=>{playing=false;tracks.forEach(stopSrc);startOffset=0;$('play').textContent='▶ Play';stopMetro();tick()};
+$('zoom').oninput=()=>{ruler();tracks.forEach(drawWave);tick()};$('bpm').oninput=()=>{ruler();tick()};
+function click(when,accent){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=accent?1568:1046;g.gain.setValueAtTime(0.18,when);g.gain.exponentialRampToValueAtTime(0.001,when+0.05);o.connect(g).connect(ctx.destination);o.start(when);o.stop(when+0.06)}
+function startMetro(){if(!metroOn)return;beat=Math.floor(pos()*bpm()/60);nextClick=ctx.currentTime+0.05;metroTimer=setInterval(()=>{while(nextClick<ctx.currentTime+0.15){click(nextClick,beat%4===0);beat++;nextClick+=60/bpm()}},40)}
+function stopMetro(){clearInterval(metroTimer)}
+$('metro').onclick=e=>{metroOn=!metroOn;e.target.classList.toggle('on',metroOn);if(playing){stopMetro();startMetro()}};
+async function importFiles(list){for(const f of list){if(/\.midi?$/i.test(f.name)){parseMidi(await f.arrayBuffer(),f.name);continue}
+ try{const buf=await ctx.decodeAudioData(await f.arrayBuffer());addTrack(f.name.replace(/\.[^.]+$/,''),buf)}catch(e){alert('Could not decode '+f.name)}}}
+$('importBtn').onclick=()=>$('files').click();$('files').onchange=e=>importFiles(e.target.files);
+addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();importFiles(e.dataTransfer.files)});
+// Minimal Standard MIDI File parser: notes for the piano roll
+function parseMidi(ab,name){const v=new DataView(ab);let p=0;const str=n=>{let s='';for(let i=0;i<n;i++)s+=String.fromCharCode(v.getUint8(p++));return s};
+ if(str(4)!=='MThd')return alert('Not a MIDI file');const hlen=v.getUint32(p);p+=4;const fmt=v.getUint16(p),ntrk=v.getUint16(p+2),div=v.getUint16(p+4);p+=hlen;const notes=[];
+ for(let tr=0;tr<ntrk;tr++){if(str(4)!=='MTrk')break;const len=v.getUint32(p);p+=4;const end=p+len;let tick=0,status=0;const open={};
+  const vlq=()=>{let n=0,b;do{b=v.getUint8(p++);n=(n<<7)|(b&0x7f)}while(b&0x80);return n};
+  while(p<end){tick+=vlq();let b=v.getUint8(p);if(b&0x80){status=b;p++}const type=status&0xf0,ch=status&0x0f;
+   if(status===0xff){p++;const l=vlq();p+=l}else if(status===0xf0||status===0xf7){const l=vlq();p+=l}
+   else if(type===0x90||type===0x80){const note=v.getUint8(p),vel=v.getUint8(p+1);p+=2;const k=ch+':'+note;
+    if(type===0x90&&vel>0)open[k]={note,start:tick};else if(open[k]){notes.push({...open[k],end:tick});delete open[k]}}
+   else if(type===0xc0||type===0xd0)p+=1;else p+=2} p=end}
+ $('piano').style.display='block';const c=$('pianoCanvas'),g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);
+ if(!notes.length){$('midiInfo').textContent=name+': no notes found';return}
+ const lo=Math.min(...notes.map(n=>n.note)),hi=Math.max(...notes.map(n=>n.note)),maxT=Math.max(...notes.map(n=>n.end));
+ notes.forEach(n=>{const x=n.start/maxT*(c.width-20)+10,w=Math.max(3,(n.end-n.start)/maxT*(c.width-20)),y=c.height-15-(n.note-lo)/Math.max(1,hi-lo)*(c.height-30);g.fillStyle='#37c978';g.fillRect(x,y-4,w,8)});
+ $('midiInfo').textContent=`${name}: ${notes.length} notes, range ${lo}–${hi}, ${ntrk} track(s), format ${fmt}, ${div} ticks/quarter`}
+// Demo: generated drums/bass/keys so the DAW works with no files
+function demoBuffer(kind){const sr=ctx.sampleRate,dur=8,b=ctx.createBuffer(1,sr*dur,sr),d=b.getChannelData(0);
+ for(let i=0;i<d.length;i++){const t=i/sr,beatT=t%0.5;
+  if(kind==='drums'){if(beatT<0.12)d[i]+=Math.sin(2*Math.PI*(120-300*beatT)*t)*Math.exp(-beatT*25)*0.9;const off=(t+0.25)%0.5;if(off<0.05)d[i]+=(Math.random()*2-1)*Math.exp(-off*60)*0.25}
+  else if(kind==='bass'){const notes=[55,55,65.4,49];const f=notes[Math.floor(t/2)%4];d[i]=Math.sin(2*Math.PI*f*t)*0.45*(0.6+0.4*Math.sin(2*Math.PI*t))}
+  else{const chords=[[261.6,329.6,392],[220,261.6,329.6],[174.6,220,261.6],[196,246.9,293.7]];const ch=chords[Math.floor(t/2)%4];d[i]=ch.reduce((s,f)=>s+Math.sin(2*Math.PI*f*t),0)*0.12}}
+ return b}
+$('demo').onclick=()=>{if(tracks.length)return;addTrack('Drums (demo)',demoBuffer('drums'));addTrack('Bass (demo)',demoBuffer('bass'));addTrack('Keys (demo)',demoBuffer('keys'))};
+ruler();tick();
+</script></body></html>

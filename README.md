@@ -34,3 +34,10 @@ Logic Pro project files (.logicx) use a proprietary, undocumented format, so no 
 - Oboe (AAudio) for low-latency audio
 - C++ audio engine via NDK for mixing and effects
 - Room/SQLite for project metadata, plain files for audio
+
+## What's in this repo
+
+- `prototype/` - a working web DAW you can open today: import Logic stems and MIDI, multitrack playback, mixer, waveforms, metronome, piano roll.
+- `companion/` - Logic Bridge: one command (or a watched folder) on the Mac turns a Logic project or export into a Tablet DAW import package.
+- `android/` - the native tablet app skeleton (Kotlin + Compose), ready to open in Android Studio.
+- `docs/roadmap.md` - phased plan.
