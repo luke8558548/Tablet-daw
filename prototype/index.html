@@ -28,7 +28,9 @@ canvas.wave{position:absolute;left:0;top:8px;height:76px}
 <label>Tempo <input type="number" id="bpm" value="120" min="40" max="240"></label>
 <button id="metro">Metronome</button>
 <label>Zoom <input type="range" id="zoom" min="20" max="200" value="60"></label>
-<button id="demo">Load demo tracks</button>
+<button id="demo">Load demo tracks</button><button id="record">● Record</button>
+<button id="loopBtn">Loop</button><label>Bars <input type="number" id="loopStart" value="1" min="1" style="width:48px">–<input type="number" id="loopEnd" value="5" min="2" style="width:48px"></label>
+<button id="exportBtn">Export mixdown WAV</button>
 <label class="btn"><button id="importBtn">Import stems / MIDI</button><input type="file" id="files" multiple accept="audio/*,.wav,.aiff,.aif,.mp3,.m4a,.mid,.midi" hidden></label>
 </header>
 <div id="ruler"></div>
@@ -44,12 +46,16 @@ function ruler(){const r=$('ruler');r.innerHTML='';const spb=60/bpm()*4;for(let 
 function drawWave(t){const c=t.canvas,d=t.buffer.getChannelData(0),w=Math.max(60,Math.floor(t.buffer.duration*pxPerSec()));c.width=w;c.style.width=w+'px';const g=c.getContext('2d');g.fillStyle=t.color;const step=Math.ceil(d.length/w);for(let x=0;x<w;x++){let m=0;for(let i=0;i<step;i+=Math.max(1,step>>4))m=Math.max(m,Math.abs(d[x*step+i]||0));const h=Math.max(2,m*72);g.fillRect(x,(76-h)/2,1,h)}}
 function addTrack(name,buffer,color){const colors=['#4da3ff','#37c978','#f5c542','#ff7a59','#b388ff','#4dd0e1'];color=color||colors[tracks.length%colors.length];
  const el=document.createElement('div');el.className='track';
- el.innerHTML=`<div class="head"><b title="${name}">${name}</b><div class="row"><button class="mute">M</button><button class="solo">S</button></div><div class="row"><label>Vol</label><input type="range" class="vol" min="0" max="1.25" step="0.01" value="0.9"></div><div class="row"><label>Pan</label><input type="range" class="pan" min="-1" max="1" step="0.01" value="0"></div></div><div class="lane"><canvas class="wave"></canvas></div>`;
+ el.innerHTML=`<div class="head"><b title="${name}">${name}</b><div class="row"><button class="mute">M</button><button class="solo">S</button></div><div class="row"><label>Vol</label><input type="range" class="vol" min="0" max="1.25" step="0.01" value="0.9"></div><div class="row"><label>Pan</label><input type="range" class="pan" min="-1" max="1" step="0.01" value="0"></div><div class="row"><label>Rev</label><input type="range" class="rev" min="0" max="1" step="0.01" value="0"><label>Dly</label><input type="range" class="dly" min="0" max="1" step="0.01" value="0"></div></div><div class="lane"><canvas class="wave"></canvas></div>`;
  $('empty')?.remove();$('tracks').appendChild(el);
  const gain=ctx.createGain(),pan=ctx.createStereoPanner();gain.connect(pan).connect(ctx.destination);
+ const verb=ctx.createConvolver();verb.buffer=impulse();const revGain=ctx.createGain();revGain.gain.value=0;gain.connect(verb).connect(revGain).connect(ctx.destination);
+ const delay=ctx.createDelay(2);delay.delayTime.value=60/bpm()*0.75;const fb=ctx.createGain();fb.gain.value=0.35;const dlyGain=ctx.createGain();dlyGain.gain.value=0;gain.connect(delay);delay.connect(fb).connect(delay);delay.connect(dlyGain).connect(ctx.destination);
  const t={name,buffer,color,canvas:el.querySelector('canvas'),gain,pan,src:null,muted:false,solo:false,vol:0.9};
  el.querySelector('.vol').oninput=e=>{t.vol=+e.target.value;applyMix()};
  el.querySelector('.pan').oninput=e=>pan.pan.value=+e.target.value;
+ el.querySelector('.rev').oninput=e=>revGain.gain.value=+e.target.value*0.8;
+ el.querySelector('.dly').oninput=e=>dlyGain.gain.value=+e.target.value*0.6;
  el.querySelector('.mute').onclick=e=>{t.muted=!t.muted;e.target.classList.toggle('on',t.muted);applyMix()};
  el.querySelector('.solo').onclick=e=>{t.solo=!t.solo;e.target.classList.toggle('on',t.solo);applyMix()};
  el.querySelector('.lane').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();seek((e.clientX-r.left)/pxPerSec())};
@@ -59,10 +65,10 @@ function pos(){return playing?startOffset+(ctx.currentTime-startAt):startOffset}
 function tick(){const t=pos();$('clock').textContent=fmt(t);$('playhead').style.transform=`translateX(${t*pxPerSec()}px)`;if(playing)raf=requestAnimationFrame(tick)}
 function startSources(offset){tracks.forEach(t=>{stopSrc(t);if(offset<t.buffer.duration){const s=ctx.createBufferSource();s.buffer=t.buffer;s.connect(t.gain);s.start(0,offset);t.src=s}})}
 function stopSrc(t){try{t.src?.stop()}catch(e){}t.src=null}
-async function play(){await ctx.resume();if(playing){startOffset=pos();playing=false;tracks.forEach(stopSrc);$('play').textContent='▶ Play';cancelAnimationFrame(raf);stopMetro();tick();return}
+async function play(){await ctx.resume();if(playing){startOffset=pos();playing=false;tracks.forEach(stopSrc);stopMidi();$('play').textContent='▶ Play';cancelAnimationFrame(raf);stopMetro();tick();return}
  playing=true;startAt=ctx.currentTime;startSources(startOffset);$('play').textContent='⏸ Pause';tick();startMetro()}
 function seek(t){startOffset=Math.max(0,t);if(playing){startAt=ctx.currentTime;startSources(startOffset);beat=Math.floor(startOffset*bpm()/60);nextClick=ctx.currentTime}tick()}
-$('play').onclick=play;$('stop').onclick=()=>{playing=false;tracks.forEach(stopSrc);startOffset=0;$('play').textContent='▶ Play';stopMetro();tick()};
+$('play').onclick=play;$('stop').onclick=()=>{playing=false;tracks.forEach(stopSrc);stopMidi();startOffset=0;$('play').textContent='▶ Play';stopMetro();tick()};
 $('zoom').oninput=()=>{ruler();tracks.forEach(drawWave);tick()};$('bpm').oninput=()=>{ruler();tick()};
 function click(when,accent){const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=accent?1568:1046;g.gain.setValueAtTime(0.18,when);g.gain.exponentialRampToValueAtTime(0.001,when+0.05);o.connect(g).connect(ctx.destination);o.start(when);o.stop(when+0.06)}
 function startMetro(){if(!metroOn)return;beat=Math.floor(pos()*bpm()/60);nextClick=ctx.currentTime+0.05;metroTimer=setInterval(()=>{while(nextClick<ctx.currentTime+0.15){click(nextClick,beat%4===0);beat++;nextClick+=60/bpm()}},40)}
@@ -82,7 +88,7 @@ function parseMidi(ab,name){const v=new DataView(ab);let p=0;const str=n=>{let s
    else if(type===0x90||type===0x80){const note=v.getUint8(p),vel=v.getUint8(p+1);p+=2;const k=ch+':'+note;
     if(type===0x90&&vel>0)open[k]={note,start:tick};else if(open[k]){notes.push({...open[k],end:tick});delete open[k]}}
    else if(type===0xc0||type===0xd0)p+=1;else p+=2} p=end}
- $('piano').style.display='block';const c=$('pianoCanvas'),g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);
+ midiNotes=notes;midiDiv=div||480;$('piano').style.display='block';const c=$('pianoCanvas'),g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);
  if(!notes.length){$('midiInfo').textContent=name+': no notes found';return}
  const lo=Math.min(...notes.map(n=>n.note)),hi=Math.max(...notes.map(n=>n.note)),maxT=Math.max(...notes.map(n=>n.end));
  notes.forEach(n=>{const x=n.start/maxT*(c.width-20)+10,w=Math.max(3,(n.end-n.start)/maxT*(c.width-20)),y=c.height-15-(n.note-lo)/Math.max(1,hi-lo)*(c.height-30);g.fillStyle='#37c978';g.fillRect(x,y-4,w,8)});
@@ -95,5 +101,37 @@ function demoBuffer(kind){const sr=ctx.sampleRate,dur=8,b=ctx.createBuffer(1,sr*
   else{const chords=[[261.6,329.6,392],[220,261.6,329.6],[174.6,220,261.6],[196,246.9,293.7]];const ch=chords[Math.floor(t/2)%4];d[i]=ch.reduce((s,f)=>s+Math.sin(2*Math.PI*f*t),0)*0.12}}
  return b}
 $('demo').onclick=()=>{if(tracks.length)return;addTrack('Drums (demo)',demoBuffer('drums'));addTrack('Bass (demo)',demoBuffer('bass'));addTrack('Keys (demo)',demoBuffer('keys'))};
+
+let impulseBuf=null;function impulse(){if(impulseBuf)return impulseBuf;const sr=ctx.sampleRate,len=sr*2.2,b=ctx.createBuffer(2,len,sr);for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.6)}return impulseBuf=b}
+// Loop region
+let loopOn=false;$('loopBtn').onclick=e=>{loopOn=!loopOn;e.target.classList.toggle('on',loopOn)};
+const barSec=()=>60/bpm()*4;
+setInterval(()=>{if(playing&&loopOn){const end=(+$('loopEnd').value-1)*barSec();if(pos()>=end)seek((+$('loopStart').value-1)*barSec())}},80);
+// Recording
+let recorder=null,chunks=[];
+$('record').onclick=async e=>{if(recorder){recorder.stop();return}
+ try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];recorder=new MediaRecorder(stream);
+ recorder.ondataavailable=ev=>chunks.push(ev.data);
+ recorder.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());e.target.textContent='● Record';e.target.classList.remove('on');const buf=await ctx.decodeAudioData(await new Blob(chunks).arrayBuffer());addTrack('Recording '+(tracks.length+1),buf);recorder=null};
+ recorder.start();e.target.textContent='■ Stop recording';e.target.classList.add('on')}catch(err){alert('Microphone access was not granted.')}};
+// Export mixdown to WAV
+function wavBlob(buffer){const ch=Math.min(2,buffer.numberOfChannels),sr=buffer.sampleRate,len=buffer.length*ch*2+44,ab=new ArrayBuffer(len),v=new DataView(ab);
+ const ws=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};ws(0,'RIFF');v.setUint32(4,len-8,true);ws(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,ch,true);v.setUint32(24,sr,true);v.setUint32(28,sr*ch*2,true);v.setUint16(32,ch*2,true);v.setUint16(34,16,true);ws(36,'data');v.setUint32(40,len-44,true);
+ const chans=[...Array(ch)].map((_,i)=>buffer.getChannelData(i));let o=44;for(let i=0;i<buffer.length;i++)for(let c=0;c<ch;c++){const s=Math.max(-1,Math.min(1,chans[c][i]));v.setInt16(o,s<0?s*0x8000:s*0x7fff,true);o+=2}
+ return new Blob([ab],{type:'audio/wav'})}
+$('exportBtn').onclick=async()=>{if(!tracks.length)return alert('Add a track first.');
+ const dur=Math.max(...tracks.map(t=>t.buffer.duration)),off=new OfflineAudioContext(2,Math.ceil(dur*44100),44100),anySolo=tracks.some(t=>t.solo);
+ tracks.forEach(t=>{if(t.muted||(anySolo&&!t.solo))return;const s=off.createBufferSource();s.buffer=t.buffer;const g=off.createGain();g.gain.value=t.vol;const p=off.createStereoPanner();p.pan.value=t.pan.pan.value;s.connect(g).connect(p).connect(off.destination);s.start()});
+ const rendered=await off.startRendering(),a=document.createElement('a');a.href=URL.createObjectURL(wavBlob(rendered));a.download='tablet-daw-mixdown.wav';a.click()};
+// MIDI playback with a simple synth (scheduled from the playhead)
+let midiNotes=[],midiDiv=480,midiOsc=[];
+const _parseMidi=parseMidi;
+parseMidi=function(ab,name){_parseMidi(ab,name)};
+function scheduleMidi(offset){stopMidi();const secPerTick=60/bpm()/midiDiv;midiNotes.forEach(n=>{const start=n.start*secPerTick;if(start<offset)return;const when=ctx.currentTime+(start-offset),dur=Math.max(0.08,(n.end-n.start)*secPerTick);
+ const o=ctx.createOscillator(),g=ctx.createGain();o.type='triangle';o.frequency.value=440*Math.pow(2,(n.note-69)/12);g.gain.setValueAtTime(0.0001,when);g.gain.exponentialRampToValueAtTime(0.16,when+0.02);g.gain.exponentialRampToValueAtTime(0.0001,when+dur);o.connect(g).connect(ctx.destination);o.start(when);o.stop(when+dur+0.05);midiOsc.push(o)})}
+function stopMidi(){midiOsc.forEach(o=>{try{o.stop()}catch(e){}});midiOsc=[]}
+const _startSources=startSources;startSources=function(offset){_startSources(offset);scheduleMidi(offset)};
+const _stopSrc=stopSrc;
+
 ruler();tick();
 </script></body></html>
