@@ -63,7 +63,7 @@ label{color:var(--muted);font-size:13px}input[type=number]{width:58px;background
  <label>Bars <input type="number" id="loopStart" value="1" min="1" style="width:46px">–<input type="number" id="loopEnd" value="5" min="2" style="width:46px"></label>
  <label>Zoom <input type="range" id="zoom" min="24" max="220" value="72"></label>
  <button id="importBtn" class="primary">Import stems / MIDI</button><input type="file" id="files" multiple accept="audio/*,.wav,.aiff,.aif,.mp3,.m4a,.mid,.midi" hidden>
- <button id="libraryBtn">Library</button><button id="smartBtn">Smart Controls</button><button id="stepBtn">Step Sequencer</button><button id="keysBtn" class="primary">Keyboard</button><button id="eqBtn">Channel EQ</button><button id="autoBtn">Automation</button><button id="demo">Demo</button><button id="mixerBtn">Mixer</button><button id="pianoBtn">Piano Roll</button><button id="countBtn" title="Count-in">Count-in</button><button id="markerBtn">+ Marker</button><button id="saveBtn">Save</button><button id="loadBtn">Open</button><button id="exportMidiBtn">Export MIDI</button><button id="tunerBtn">Tuner</button><button id="undoBtn">Undo</button><button id="exportBtn">Bounce</button>
+ <button id="libraryBtn">Library</button><button id="smartBtn">Smart Controls</button><button id="stepBtn">Step Sequencer</button><button id="keysBtn" class="primary">Keyboard</button><button id="padsBtn">Pads</button><button id="editorBtn">Audio Editor</button><button id="eqBtn">Channel EQ</button><button id="autoBtn">Automation</button><button id="demo">Demo</button><button id="mixerBtn">Mixer</button><button id="pianoBtn">Piano Roll</button><button id="countBtn" title="Count-in">Count-in</button><button id="markerBtn">+ Marker</button><button id="saveBtn">Save</button><button id="loadBtn">Open</button><button id="exportMidiBtn">Export MIDI</button><button id="tunerBtn">Tuner</button><button id="undoBtn">Undo</button><button id="exportBtn">Bounce</button>
 </div>
 <div id="main">
  <aside id="library" style="display:none;width:230px;flex:0 0 230px;background:var(--panel);border-right:1px solid var(--line);padding:12px;overflow:auto"><h3 style="margin:2px 0 10px;font-size:14px;color:var(--muted)">Library</h3><div id="libList"></div><p style="color:var(--muted);font-size:13px;line-height:1.6">Tap a sound to add it as a track. These are generated instruments standing in for Logic's patch library.</p></aside>
@@ -76,7 +76,7 @@ label{color:var(--muted);font-size:13px}input[type=number]{width:58px;background
   <div id="bottom"><h3 id="bottomTitle">Mixer</h3><div id="mixer"></div><div id="smart" style="display:none;padding:6px 18px 18px"><div style="display:flex;gap:34px;flex-wrap:wrap" id="knobs"></div></div>
 <canvas id="eqCanvas" width="1400" height="230" style="display:none;width:100%;height:230px;background:#1e2023"></canvas>
 <div id="autoPanel" style="display:none;padding:6px 18px 18px;color:var(--muted);font-size:14px;line-height:1.7"></div>
-<div id="stepPanel" style="display:none;padding:8px 18px 18px;overflow-x:auto"></div><div id="tunerPanel" style="display:none;padding:14px;text-align:center"></div><div id="keysPanel" style="display:none;padding:8px 14px 14px"></div><canvas id="pianoCanvas" width="1400" height="230" style="display:none"></canvas><div id="midiInfo" style="padding:0 14px 12px;color:var(--muted);font-size:13px"></div></div>
+<div id="stepPanel" style="display:none;padding:8px 18px 18px;overflow-x:auto"></div><div id="tunerPanel" style="display:none;padding:14px;text-align:center"></div><div id="padsPanel" style="display:none;padding:12px 14px"></div><div id="editorPanel" style="display:none;padding:12px 14px"></div><div id="keysPanel" style="display:none;padding:8px 14px 14px"></div><canvas id="pianoCanvas" width="1400" height="230" style="display:none"></canvas><div id="midiInfo" style="padding:0 14px 12px;color:var(--muted);font-size:13px"></div></div>
  </section>
 </div>
 <div id="statusbar"><span id="status">Ready</span><span style="margin-left:auto">Space: play/pause · C: cycle · M: mixer · Drag regions to move, edges to trim</span></div>
@@ -186,9 +186,9 @@ $('record').onclick=async e=>{if(recorder){recorder.stop();return}
 let bottomMode=null;
 function showBottom(mode){bottomMode=bottomMode===mode?null:mode;$('bottom').style.display=bottomMode?'block':'none';
  $('mixer').style.display=bottomMode==='mixer'?'flex':'none';$('pianoCanvas').style.display=bottomMode==='piano'?'block':'none';
- $('smart').style.display=bottomMode==='smart'?'block':'none';$('stepPanel').style.display=bottomMode==='step'?'block':'none';$('keysPanel').style.display=bottomMode==='keys'?'block':'none';$('eqCanvas').style.display=bottomMode==='eq'?'block':'none';$('autoPanel').style.display=bottomMode==='auto'?'block':'none';
- $('bottomTitle').textContent={mixer:'Mixer',piano:'Piano Roll',smart:'Smart Controls',eq:'Channel EQ',auto:'Automation',step:'Step Sequencer',keys:'Musical Keyboard & Piano Roll'}[bottomMode]||'';
- if(bottomMode==='mixer')buildMixer();if(bottomMode==='piano')drawPiano();if(bottomMode==='smart')buildSmart();if(bottomMode==='eq')drawEq();if(bottomMode==='auto')renderAuto();if(bottomMode==='step')buildSteps();if(bottomMode==='keys')buildKeys()}
+ $('smart').style.display=bottomMode==='smart'?'block':'none';$('stepPanel').style.display=bottomMode==='step'?'block':'none';$('keysPanel').style.display=bottomMode==='keys'?'block':'none';$('padsPanel').style.display=bottomMode==='pads'?'block':'none';$('editorPanel').style.display=bottomMode==='editor'?'block':'none';$('eqCanvas').style.display=bottomMode==='eq'?'block':'none';$('autoPanel').style.display=bottomMode==='auto'?'block':'none';
+ $('bottomTitle').textContent={mixer:'Mixer',piano:'Piano Roll',smart:'Smart Controls',eq:'Channel EQ',auto:'Automation',step:'Step Sequencer',keys:'Musical Keyboard & Piano Roll',pads:'Drum Pads & Chord Pads',editor:'Audio Editor'}[bottomMode]||'';
+ if(bottomMode==='mixer')buildMixer();if(bottomMode==='piano')drawPiano();if(bottomMode==='smart')buildSmart();if(bottomMode==='eq')drawEq();if(bottomMode==='auto')renderAuto();if(bottomMode==='step')buildSteps();if(bottomMode==='keys')buildKeys();if(bottomMode==='pads')buildPads();if(bottomMode==='editor')buildEditor()}
 $('mixerBtn').onclick=()=>showBottom('mixer');$('pianoBtn').onclick=()=>showBottom('piano');
 function buildMixer(){if(bottomMode!=='mixer')return;const m=$('mixer');m.innerHTML='';
  tracks.forEach(t=>{const d=document.createElement('div');d.className='strip';
@@ -577,6 +577,49 @@ function drawVel(){const c=$('velCanvas');if(!c)return;const g=c.getContext('2d'
  activeNotes().forEach(n=>{const x=n.start/16*c.width,h=(n.vel||.85)*(c.height-14);g.fillStyle='#ffd60a';g.fillRect(x-2,c.height-h,4,h);
   g.beginPath();g.arc(x,c.height-h,5,0,7);g.fill()})}
 const _drawRoll2=drawRoll;drawRoll=function(){_drawRoll2();drawVel()};
+
+
+// Cubasis-inspired (clean-room): drum pads, chord pads, audio editor
+$('padsBtn').onclick=()=>showBottom('pads');$('editorBtn').onclick=()=>showBottom('editor');
+const CHORD_PADS=[['C',[60,64,67]],['Am',[57,60,64]],['F',[53,57,60]],['G',[55,59,62]],['Dm',[50,53,57]],['Em',[52,55,59]],['Bb',[58,62,65]],['D',[50,54,57]]];
+function buildPads(){const el=$('padsPanel');
+ el.innerHTML=`<div style="color:var(--muted);font-size:13px;margin-bottom:10px">Drum pads (tap to play, velocity by touch height) and chord pads in the selected instrument. Arm Record MIDI + play to capture chord pads into a track.</div>
+ <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:760px">
+ ${STEP_ROWS.concat([['Tom','tom'],['Crash','crash'],['Shaker','shaker'],['Perc','perc']]).map(([name,kind])=>`<button data-pad="${kind}" style="height:92px;font-size:16px;border-radius:14px">${name}</button>`).join('')}</div>
+ <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:760px;margin-top:14px">
+ ${CHORD_PADS.map(([name],i)=>`<button data-chord="${i}" style="height:72px;font-size:18px;border-radius:14px;background:linear-gradient(#4a5a75,#39465c)">${name}</button>`).join('')}</div>`;
+ el.querySelectorAll('[data-pad]').forEach(b=>b.onpointerdown=e=>{ctx.resume();const r=b.getBoundingClientRect(),vel=.4+.6*(e.clientY-r.top)/r.height;
+  const kind=b.dataset.pad;if(['kick','snare','hat','clap'].includes(kind))drumHit(kind,ctx.currentTime);
+  else{const f={tom:110,crash:6000,shaker:9000,perc:800}[kind];const o=ctx.createOscillator(),g=ctx.createGain();
+   o.type=kind==='tom'||kind==='perc'?'sine':'square';o.frequency.value=f;g.gain.setValueAtTime(vel*.3,ctx.currentTime);
+   g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+(kind==='crash'?1.2:.25));o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+1.3)}});
+ el.querySelectorAll('[data-chord]').forEach(b=>b.onpointerdown=()=>{ctx.resume();const[name,notes]=CHORD_PADS[+b.dataset.chord];
+  notes.forEach(n=>noteOn(n,.8,ctx.currentTime,barSec()));
+  if(midiRec&&playing)notes.forEach(n=>activeNotes().push({note:n,start:pos()*bpm()/60,dur:4,vel:.8}));
+  status(name+' chord'+(midiRec&&playing?' recorded':''))})}
+function buildEditor(){const el=$('editorPanel');const t=sel;
+ if(!t||t.type!=='audio'){el.innerHTML='<span style="color:var(--muted)">Select an audio track to edit its waveform here: normalise, reverse, trim silence, gain.</span>';return}
+ el.innerHTML=`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><b style="align-self:center">${t.name}</b>
+ <button id="edNorm">Normalise</button><button id="edRev">Reverse</button><button id="edTrim">Trim silence</button>
+ <label style="align-self:center">Gain <input type="range" id="edGain" min="0" max="2" step="0.01" value="1"></label>
+ <span style="color:var(--muted);font-size:13px;align-self:center">${t.buffer.duration.toFixed(2)}s · ${t.buffer.numberOfChannels}ch · ${t.buffer.sampleRate}Hz</span></div>
+ <canvas id="edCanvas" width="1500" height="220" style="width:100%;height:220px;background:#1e2023;border-radius:8px"></canvas>`;
+ const draw=()=>{const c=$('edCanvas'),g=c.getContext('2d'),d=t.buffer.getChannelData(0);g.clearRect(0,0,c.width,c.height);
+  g.fillStyle=t.color;const step=Math.ceil(d.length/c.width);
+  for(let x=0;x<c.width;x++){let m=0;for(let i=0;i<step;i+=Math.max(1,step>>4))m=Math.max(m,Math.abs(d[x*step+i]||0));
+   const hh=Math.max(2,m*(c.height-20));g.fillRect(x,(c.height-hh)/2,1,hh)}};draw();
+ const replace=fn=>{snapshot();const b=ctx.createBuffer(t.buffer.numberOfChannels,t.buffer.length,t.buffer.sampleRate);
+  for(let ch=0;ch<b.numberOfChannels;ch++)fn(t.buffer.getChannelData(ch),b.getChannelData(ch));
+  t.buffer=b;t.dur=Math.min(t.dur,b.duration);drawWave(t);draw()};
+ $('edNorm').onclick=()=>{let peak=0;const d=t.buffer.getChannelData(0);for(const v of d)peak=Math.max(peak,Math.abs(v));
+  if(!peak)return;const k=.95/peak;replace((src,dst)=>{for(let i=0;i<src.length;i++)dst[i]=src[i]*k});status('Normalised to -0.4 dB')};
+ $('edRev').onclick=()=>{replace((src,dst)=>{for(let i=0;i<src.length;i++)dst[i]=src[src.length-1-i]});status('Reversed')};
+ $('edGain').onchange=e=>{const k=+e.target.value;replace((src,dst)=>{for(let i=0;i<src.length;i++)dst[i]=Math.max(-1,Math.min(1,src[i]*k))});e.target.value=1;status('Gain applied')};
+ $('edTrim').onclick=()=>{snapshot();const d=t.buffer.getChannelData(0);let a=0,b=d.length-1;
+  while(a<d.length&&Math.abs(d[a])<.01)a++;while(b>a&&Math.abs(d[b])<.01)b--;
+  const len=Math.max(1,b-a+1),nb=ctx.createBuffer(t.buffer.numberOfChannels,len,t.buffer.sampleRate);
+  for(let ch=0;ch<nb.numberOfChannels;ch++)nb.getChannelData(ch).set(t.buffer.getChannelData(ch).subarray(a,b+1));
+  t.buffer=nb;t.trim=0;t.dur=nb.duration;drawWave(t);buildEditor();status('Silence trimmed')}};
 
 ruler();tick();
 </script></body></html>
