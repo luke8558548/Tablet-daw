@@ -4,7 +4,7 @@
 <style>
 :root{--bg:#26282c;--bar:#3a3d42;--bar2:#2f3237;--panel:#33363c;--panel2:#3d4046;--lane:#2b2d31;--lane2:#303338;--ink:#e9eaec;--muted:#a7abb3;--accent:#0a84ff;--green:#30d158;--yellow:#ffd60a;--line:#1d1f22}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body{margin:0;font-family:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);overflow:hidden;height:100vh;display:flex;flex-direction:column}
-button{background:linear-gradient(#4a4d53,#3a3d42);color:var(--ink);border:1px solid #55585f;border-radius:6px;padding:6px 12px;font-size:14px;cursor:pointer;min-height:34px}
+button{min-height:40px;touch-action:manipulation;background:linear-gradient(#4a4d53,#3a3d42);color:var(--ink);border:1px solid #55585f;border-radius:6px;padding:6px 12px;font-size:14px;cursor:pointer;min-height:34px}
 button:active{filter:brightness(1.2)}button.on{background:var(--yellow);color:#222;border-color:var(--yellow)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 #menubar{display:flex;gap:18px;align-items:center;background:var(--bar);padding:6px 14px;font-size:14px;border-bottom:1px solid var(--line)}
 #menubar b{font-weight:700}#menubar span{color:var(--muted);cursor:pointer}#menubar span:hover{color:var(--ink)}
@@ -42,7 +42,7 @@ label{color:var(--muted);font-size:13px}input[type=number]{width:58px;background
 .region canvas{position:absolute;left:0;top:20px;height:50px;opacity:.55}
 .region .edge{position:absolute;top:0;bottom:0;width:14px;cursor:ew-resize;z-index:2}.region .edge.l{left:0}.region .edge.r{right:0}
 #playhead{position:absolute;top:0;bottom:0;width:1.5px;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.6);z-index:6;pointer-events:none}
-#playhead:before{content:"";position:absolute;top:0;left:-6px;border:7px solid transparent;border-top:10px solid #fff}
+#playhead{cursor:ew-resize;pointer-events:auto}#playhead:after{content:'';position:absolute;top:0;bottom:0;left:-11px;width:24px}#playhead:before{content:"";position:absolute;top:0;left:-6px;border:7px solid transparent;border-top:10px solid #fff}
 #empty{padding:44px;text-align:center;color:var(--muted);line-height:1.7}
 #bottom{background:var(--panel);border-top:1px solid var(--line);display:none;max-height:62vh;overflow:auto}
 #bottom h3{margin:10px 14px 4px;font-size:14px;color:var(--muted)}
@@ -526,6 +526,57 @@ startSources=function(offset){_startSources5(offset);tracks.forEach(t=>{if(t.typ
  const now=ctx.currentTime,local=offset-t.offset;t.gain.gain.cancelScheduledValues(now);
  if(t.fadeIn&&local<t.fadeIn){t.gain.gain.setValueAtTime(0,now);t.gain.gain.linearRampToValueAtTime(t.vol,now+(t.fadeIn-local))}
  if(t.fadeOut){const fadeStart=t.dur-t.fadeOut;if(local<fadeStart)t.gain.gain.setValueAtTime(t.vol,now+Math.max(0,fadeStart-local)),t.gain.gain.linearRampToValueAtTime(0,now+(t.dur-local))}})};
+
+
+// ---- Button fixes: real undo, reliable keyboard toggle, draggable playhead ----
+// Undo: snapshot BEFORE mutations, not on a timer
+clearInterval(window.__undoTimer);
+const _snapshot=snapshot;snapshot=function(){_snapshot();$('undoBtn').textContent='Undo ('+undoStack.length+')'};
+const _addTrack=addTrack;addTrack=function(name,buffer){snapshot();return _addTrack(name,buffer)};
+document.addEventListener('pointerdown',e=>{if(e.target.id==='rollCanvas'||e.target.closest&&e.target.closest('#delBtn,#splitBtn,#clearNotes,#quantBtn'))snapshot()},true);
+const _undoClick=$('undoBtn').onclick;
+$('undoBtn').onclick=()=>{if(!undoStack.length)return status('Nothing to undo yet - make an edit first');
+ const before=tracks.length;_undoClick();
+ while(tracks.length>JSON.parse(JSON.stringify(tracks)).length&&tracks.length>before){}
+ $('undoBtn').textContent=undoStack.length?'Undo ('+undoStack.length+')':'Undo'};
+// Keyboard button: clear toggle state, always lands on the keys
+const _keysClick=$('keysBtn').onclick;
+$('keysBtn').onclick=()=>{const opening=bottomMode!=='keys';_keysClick();
+ $('keysBtn').classList.toggle('on',opening);$('keysBtn').textContent=opening?'Keyboard ✕':'Keyboard';
+ if(opening){loadSampler();initWebMidi();status('Keyboard open - select a MIDI track or tap + MIDI, then play')}
+ else status('Keyboard closed')};
+// Playhead: drag to scrub, click ruler accurately, double-click to return to start
+(function(){let scrubbing=false,wasPlaying=false;
+ const rulerEl=$('ruler'),head=$('playhead');
+ const timeAt=e=>{const r=rulerEl.getBoundingClientRect();return Math.max(0,(e.clientX-r.left)/pxPerSec())};
+ const snapTime=t=>{const beat=60/bpm();return Math.round(t/beat)*beat};
+ rulerEl.addEventListener('pointerdown',e=>{scrubbing=true;wasPlaying=playing;rulerEl.setPointerCapture(e.pointerId);seek(snapTime(timeAt(e)))});
+ rulerEl.addEventListener('pointermove',e=>{if(scrubbing)seek(snapTime(timeAt(e)))});
+ rulerEl.addEventListener('pointerup',()=>{scrubbing=false;status('Playhead at bar '+(Math.floor(pos()/barSec())+1))});
+ rulerEl.addEventListener('dblclick',()=>seek(0));
+ head.addEventListener('pointerdown',e=>{e.preventDefault();scrubbing=true;head.setPointerCapture(e.pointerId)});
+ head.addEventListener('pointermove',e=>{if(!scrubbing)return;const tracksEl=$('tracks'),r=tracksEl.getBoundingClientRect();
+  const headW=document.querySelector('.head')?.offsetWidth||250;seek(snapTime(Math.max(0,(e.clientX-r.left-headW)/pxPerSec())))});
+ head.addEventListener('pointerup',()=>{scrubbing=false});
+ // Transport buttons show state clearly
+ const _play3=play;play=async function(){await _play3();$('play').classList.toggle('on',playing);$('play').title=playing?'Pause (Space)':'Play (Space)'};
+ $('play').onclick=()=>play();
+ $('stop').addEventListener('click',()=>$('play').classList.remove('on'));
+})();
+// Velocity lane under the piano roll: drag bars to set note velocity
+const _buildKeys2=buildKeys;buildKeys=function(){_buildKeys2();
+ const c=document.createElement('canvas');c.id='velCanvas';c.width=1500;c.height=70;
+ c.style.cssText='width:100%;height:70px;background:#1e2023;border-radius:8px;margin-top:8px;touch-action:none';
+ $('rollCanvas').after(c);drawVel();
+ c.addEventListener('pointerdown',e=>{const r=c.getBoundingClientRect(),beat=(e.clientX-r.left)/r.width*16;
+  const notes=activeNotes();let best=null,bd=9;notes.forEach(n=>{const d=Math.abs(n.start-beat);if(d<bd){bd=d;best=n}});
+  if(best){best.vel=Math.min(1,Math.max(.05,1-(e.clientY-r.top)/r.height));drawVel();status('Velocity '+Math.round(best.vel*127))}}) };
+function drawVel(){const c=$('velCanvas');if(!c)return;const g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);
+ g.fillStyle='#8a8f98';g.font='12px system-ui';g.fillText('Velocity',8,16);g.strokeStyle='#33363c';
+ for(let i=0;i<=16;i++){g.beginPath();g.moveTo(i*c.width/16,0);g.lineTo(i*c.width/16,c.height);g.stroke()}
+ activeNotes().forEach(n=>{const x=n.start/16*c.width,h=(n.vel||.85)*(c.height-14);g.fillStyle='#ffd60a';g.fillRect(x-2,c.height-h,4,h);
+  g.beginPath();g.arc(x,c.height-h,5,0,7);g.fill()})}
+const _drawRoll2=drawRoll;drawRoll=function(){_drawRoll2();drawVel()};
 
 ruler();tick();
 </script></body></html>
