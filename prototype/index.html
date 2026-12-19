@@ -63,7 +63,7 @@ label{color:var(--muted);font-size:13px}input[type=number]{width:58px;background
  <label>Bars <input type="number" id="loopStart" value="1" min="1" style="width:46px">–<input type="number" id="loopEnd" value="5" min="2" style="width:46px"></label>
  <label>Zoom <input type="range" id="zoom" min="24" max="220" value="72"></label>
  <button id="importBtn" class="primary">Import stems / MIDI</button><input type="file" id="files" multiple accept="audio/*,.wav,.aiff,.aif,.mp3,.m4a,.mid,.midi" hidden>
- <button id="libraryBtn">Library</button><button id="smartBtn">Smart Controls</button><button id="eqBtn">Channel EQ</button><button id="autoBtn">Automation</button><button id="demo">Demo</button><button id="mixerBtn">Mixer</button><button id="pianoBtn">Piano Roll</button><button id="countBtn" title="Count-in">Count-in</button><button id="markerBtn">+ Marker</button><button id="saveBtn">Save</button><button id="loadBtn">Open</button><button id="exportBtn">Bounce</button>
+ <button id="libraryBtn">Library</button><button id="smartBtn">Smart Controls</button><button id="stepBtn">Step Sequencer</button><button id="sessionBtn">Session Player</button><button id="eqBtn">Channel EQ</button><button id="autoBtn">Automation</button><button id="demo">Demo</button><button id="mixerBtn">Mixer</button><button id="pianoBtn">Piano Roll</button><button id="countBtn" title="Count-in">Count-in</button><button id="markerBtn">+ Marker</button><button id="saveBtn">Save</button><button id="loadBtn">Open</button><button id="exportBtn">Bounce</button>
 </div>
 <div id="main">
  <aside id="library" style="display:none;width:230px;flex:0 0 230px;background:var(--panel);border-right:1px solid var(--line);padding:12px;overflow:auto"><h3 style="margin:2px 0 10px;font-size:14px;color:var(--muted)">Library</h3><div id="libList"></div><p style="color:var(--muted);font-size:13px;line-height:1.6">Tap a sound to add it as a track. These are generated instruments standing in for Logic's patch library.</p></aside>
@@ -76,7 +76,7 @@ label{color:var(--muted);font-size:13px}input[type=number]{width:58px;background
   <div id="bottom"><h3 id="bottomTitle">Mixer</h3><div id="mixer"></div><div id="smart" style="display:none;padding:6px 18px 18px"><div style="display:flex;gap:34px;flex-wrap:wrap" id="knobs"></div></div>
 <canvas id="eqCanvas" width="1400" height="230" style="display:none;width:100%;height:230px;background:#1e2023"></canvas>
 <div id="autoPanel" style="display:none;padding:6px 18px 18px;color:var(--muted);font-size:14px;line-height:1.7"></div>
-<canvas id="pianoCanvas" width="1400" height="230" style="display:none"></canvas><div id="midiInfo" style="padding:0 14px 12px;color:var(--muted);font-size:13px"></div></div>
+<div id="stepPanel" style="display:none;padding:8px 18px 18px;overflow-x:auto"></div><div id="sessionPanel" style="display:none;padding:8px 18px 18px"></div><canvas id="pianoCanvas" width="1400" height="230" style="display:none"></canvas><div id="midiInfo" style="padding:0 14px 12px;color:var(--muted);font-size:13px"></div></div>
  </section>
 </div>
 <div id="statusbar"><span id="status">Ready</span><span style="margin-left:auto">Space: play/pause · C: cycle · M: mixer · Drag regions to move, edges to trim</span></div>
@@ -186,9 +186,9 @@ $('record').onclick=async e=>{if(recorder){recorder.stop();return}
 let bottomMode=null;
 function showBottom(mode){bottomMode=bottomMode===mode?null:mode;$('bottom').style.display=bottomMode?'block':'none';
  $('mixer').style.display=bottomMode==='mixer'?'flex':'none';$('pianoCanvas').style.display=bottomMode==='piano'?'block':'none';
- $('smart').style.display=bottomMode==='smart'?'block':'none';$('eqCanvas').style.display=bottomMode==='eq'?'block':'none';$('autoPanel').style.display=bottomMode==='auto'?'block':'none';
- $('bottomTitle').textContent={mixer:'Mixer',piano:'Piano Roll',smart:'Smart Controls',eq:'Channel EQ',auto:'Automation'}[bottomMode]||'';
- if(bottomMode==='mixer')buildMixer();if(bottomMode==='piano')drawPiano();if(bottomMode==='smart')buildSmart();if(bottomMode==='eq')drawEq();if(bottomMode==='auto')renderAuto()}
+ $('smart').style.display=bottomMode==='smart'?'block':'none';$('stepPanel').style.display=bottomMode==='step'?'block':'none';$('sessionPanel').style.display=bottomMode==='session'?'block':'none';$('eqCanvas').style.display=bottomMode==='eq'?'block':'none';$('autoPanel').style.display=bottomMode==='auto'?'block':'none';
+ $('bottomTitle').textContent={mixer:'Mixer',piano:'Piano Roll',smart:'Smart Controls',eq:'Channel EQ',auto:'Automation',step:'Step Sequencer',session:'Session Player'}[bottomMode]||'';
+ if(bottomMode==='mixer')buildMixer();if(bottomMode==='piano')drawPiano();if(bottomMode==='smart')buildSmart();if(bottomMode==='eq')drawEq();if(bottomMode==='auto')renderAuto();if(bottomMode==='step')buildSteps();if(bottomMode==='session')buildSession()}
 $('mixerBtn').onclick=()=>showBottom('mixer');$('pianoBtn').onclick=()=>showBottom('piano');
 function buildMixer(){if(bottomMode!=='mixer')return;const m=$('mixer');m.innerHTML='';
  tracks.forEach(t=>{const d=document.createElement('div');d.className='strip';
@@ -301,6 +301,52 @@ $('loadBtn').onclick=()=>{const raw=localStorage.getItem('tabletdaw-project');if
   Object.assign(t,{vol:s.vol,panVal:s.panVal,rev:s.rev,dly:s.dly,eq:s.eq,offset:s.offset,trim:s.trim,dur:Math.min(s.dur,buf.duration),muted:s.muted,auto:s.auto||[]});
   t.pan.pan.value=t.panVal;t.revGain.gain.value=t.rev*.8;t.dlyGain.gain.value=t.dly*.6;t.eqLow.gain.value=t.eq.low;t.eqMid.gain.value=t.eq.mid;t.eqHigh.gain.value=t.eq.high;drawWave(t)});
  applyMix();ruler();status('Project opened: '+data.tracks.length+' tracks')};
+
+
+// Step Sequencer (Logic-style drum grid, plays with transport)
+const STEP_ROWS=[['Kick','kick'],['Snare','snare'],['Hat','hat'],['Clap','clap']];
+let stepGrid=STEP_ROWS.map((_,r)=>Array.from({length:16},(_,i)=>r===0?i%4===0:r===1?i%8===4:r===2?i%2===0:false));
+let stepTimer=null,stepIdx=0,nextStep=0;
+function drumHit(kind,when){const g=ctx.createGain();g.connect(ctx.destination);
+ if(kind==='kick'){const o=ctx.createOscillator();o.frequency.setValueAtTime(150,when);o.frequency.exponentialRampToValueAtTime(45,when+.12);g.gain.setValueAtTime(.9,when);g.gain.exponentialRampToValueAtTime(.001,when+.22);o.connect(g);o.start(when);o.stop(when+.25)}
+ else{const len=ctx.sampleRate*(kind==='hat'?.05:.16),b=ctx.createBuffer(1,len,ctx.sampleRate),d=b.getChannelData(0);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);
+  const s=ctx.createBufferSource();s.buffer=b;const f=ctx.createBiquadFilter();f.type=kind==='hat'?'highpass':'bandpass';f.frequency.value=kind==='hat'?7000:1800;
+  g.gain.value=kind==='hat'?.22:.5;s.connect(f).connect(g);s.start(when)}}
+function buildSteps(){const el=$('stepPanel');el.innerHTML='<div style="color:var(--muted);font-size:13px;margin-bottom:10px">Tap cells to program drums. Plays in sync when transport runs. <button id="stepClear">Clear</button> <button id="stepRandom">Randomise</button></div>'+
+ STEP_ROWS.map(([name],r)=>`<div style="display:flex;gap:4px;align-items:center;margin:4px 0"><span style="width:60px;color:var(--muted);font-size:13px">${name}</span>`+
+  stepGrid[r].map((on,i)=>`<button data-r="${r}" data-i="${i}" style="width:38px;height:38px;padding:0;${on?'background:var(--yellow);color:#222;':''}${i%4===0?'border-color:#8a8f98;':''}">${i+1}</button>`).join('')+'</div>').join('');
+ el.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{const r=+b.dataset.r,i=+b.dataset.i;stepGrid[r][i]=!stepGrid[r][i];buildSteps()});
+ $('stepClear').onclick=()=>{stepGrid=stepGrid.map(r=>r.map(()=>false));buildSteps()};
+ $('stepRandom').onclick=()=>{stepGrid=stepGrid.map((r,ri)=>r.map(()=>Math.random()<(ri===2?.5:.28)));buildSteps()}}
+$('stepBtn').onclick=()=>showBottom('step');
+function startSteps(){stopSteps();stepIdx=Math.floor(pos()/barSec()*16)%16;nextStep=ctx.currentTime+.05;
+ stepTimer=setInterval(()=>{while(nextStep<ctx.currentTime+.15){STEP_ROWS.forEach(([,kind],r)=>{if(stepGrid[r][stepIdx])drumHit(kind,nextStep)});
+  stepIdx=(stepIdx+1)%16;nextStep+=60/bpm()/4}},40)}
+function stopSteps(){clearInterval(stepTimer)}
+// Session Player: chord progression accompaniment (Logic Session Players stand-in)
+const PROGRESSIONS={'Pop I–V–vi–IV':[[261.6,329.6,392],[196,246.9,293.7],[220,261.6,329.6],[174.6,220,261.6]],
+ 'Worship vi–IV–I–V':[[220,261.6,329.6],[174.6,220,261.6],[261.6,329.6,392],[196,246.9,293.7]],
+ 'Jazz ii–V–I':[[293.7,349.2,440],[196,246.9,293.7],[261.6,329.6,392],[261.6,329.6,392]]};
+let sessionOn=false,sessionProg='Worship vi–IV–I–V',sessionTimer=null,sessionBar=0,nextBar=0;
+function buildSession(){const el=$('sessionPanel');
+ el.innerHTML=`<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button id="sessionToggle" class="${sessionOn?'on':''}">${sessionOn?'Session Player On':'Session Player Off'}</button>`+
+ Object.keys(PROGRESSIONS).map(n=>`<button data-prog="${n}" class="${n===sessionProg?'on':''}">${n}</button>`).join('')+
+ `<span style="color:var(--muted);font-size:13px">Piano + bass accompaniment follows the progression, one chord per bar, in sync with transport.</span></div>`;
+ $('sessionToggle').onclick=()=>{sessionOn=!sessionOn;buildSession();if(playing){stopSession();startSession()}};
+ el.querySelectorAll('[data-prog]').forEach(b=>b.onclick=()=>{sessionProg=b.dataset.prog;buildSession()})}
+$('sessionBtn').onclick=()=>showBottom('session');
+function chordHit(freqs,when,dur){freqs.forEach(f=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type='triangle';o.frequency.value=f;
+ g.gain.setValueAtTime(.0001,when);g.gain.exponentialRampToValueAtTime(.09,when+.04);g.gain.exponentialRampToValueAtTime(.0001,when+dur);
+ o.connect(g).connect(ctx.destination);o.start(when);o.stop(when+dur+.05)});
+ const bass=ctx.createOscillator(),bg=ctx.createGain();bass.frequency.value=freqs[0]/2;bg.gain.setValueAtTime(.16,when);bg.gain.exponentialRampToValueAtTime(.001,when+dur);
+ bass.connect(bg).connect(ctx.destination);bass.start(when);bass.stop(when+dur+.05)}
+function startSession(){if(!sessionOn)return;stopSession();sessionBar=Math.floor(pos()/barSec())%4;nextBar=ctx.currentTime+.05;
+ sessionTimer=setInterval(()=>{while(nextBar<ctx.currentTime+.2){chordHit(PROGRESSIONS[sessionProg][sessionBar],nextBar,barSec()*.95);sessionBar=(sessionBar+1)%4;nextBar+=barSec()}},60)}
+function stopSession(){clearInterval(sessionTimer)}
+// Hook sequencer + session into transport
+const _play2=play;play=async function(){const was=playing;await _play2();if(playing&&!was){startSteps();startSession()}if(!playing){stopSteps();stopSession()}};
+$('play').onclick=()=>play();
+const _seek=seek;seek=function(t){_seek(t);if(playing){startSteps();stopSession();startSession()}};
 
 ruler();tick();
 </script></body></html>
