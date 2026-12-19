@@ -63,7 +63,7 @@ label{color:var(--muted);font-size:13px}input[type=number]{width:58px;background
  <label>Bars <input type="number" id="loopStart" value="1" min="1" style="width:46px">–<input type="number" id="loopEnd" value="5" min="2" style="width:46px"></label>
  <label>Zoom <input type="range" id="zoom" min="24" max="220" value="72"></label>
  <button id="importBtn" class="primary">Import stems / MIDI</button><input type="file" id="files" multiple accept="audio/*,.wav,.aiff,.aif,.mp3,.m4a,.mid,.midi" hidden>
- <button id="libraryBtn">Library</button><button id="smartBtn">Smart Controls</button><button id="stepBtn">Step Sequencer</button><button id="keysBtn" class="primary">Keyboard</button><button id="eqBtn">Channel EQ</button><button id="autoBtn">Automation</button><button id="demo">Demo</button><button id="mixerBtn">Mixer</button><button id="pianoBtn">Piano Roll</button><button id="countBtn" title="Count-in">Count-in</button><button id="markerBtn">+ Marker</button><button id="saveBtn">Save</button><button id="loadBtn">Open</button><button id="exportBtn">Bounce</button>
+ <button id="libraryBtn">Library</button><button id="smartBtn">Smart Controls</button><button id="stepBtn">Step Sequencer</button><button id="keysBtn" class="primary">Keyboard</button><button id="eqBtn">Channel EQ</button><button id="autoBtn">Automation</button><button id="demo">Demo</button><button id="mixerBtn">Mixer</button><button id="pianoBtn">Piano Roll</button><button id="countBtn" title="Count-in">Count-in</button><button id="markerBtn">+ Marker</button><button id="saveBtn">Save</button><button id="loadBtn">Open</button><button id="exportMidiBtn">Export MIDI</button><button id="tunerBtn">Tuner</button><button id="undoBtn">Undo</button><button id="exportBtn">Bounce</button>
 </div>
 <div id="main">
  <aside id="library" style="display:none;width:230px;flex:0 0 230px;background:var(--panel);border-right:1px solid var(--line);padding:12px;overflow:auto"><h3 style="margin:2px 0 10px;font-size:14px;color:var(--muted)">Library</h3><div id="libList"></div><p style="color:var(--muted);font-size:13px;line-height:1.6">Tap a sound to add it as a track. These are generated instruments standing in for Logic's patch library.</p></aside>
@@ -76,7 +76,7 @@ label{color:var(--muted);font-size:13px}input[type=number]{width:58px;background
   <div id="bottom"><h3 id="bottomTitle">Mixer</h3><div id="mixer"></div><div id="smart" style="display:none;padding:6px 18px 18px"><div style="display:flex;gap:34px;flex-wrap:wrap" id="knobs"></div></div>
 <canvas id="eqCanvas" width="1400" height="230" style="display:none;width:100%;height:230px;background:#1e2023"></canvas>
 <div id="autoPanel" style="display:none;padding:6px 18px 18px;color:var(--muted);font-size:14px;line-height:1.7"></div>
-<div id="stepPanel" style="display:none;padding:8px 18px 18px;overflow-x:auto"></div><div id="keysPanel" style="display:none;padding:8px 14px 14px"></div><canvas id="pianoCanvas" width="1400" height="230" style="display:none"></canvas><div id="midiInfo" style="padding:0 14px 12px;color:var(--muted);font-size:13px"></div></div>
+<div id="stepPanel" style="display:none;padding:8px 18px 18px;overflow-x:auto"></div><div id="tunerPanel" style="display:none;padding:14px;text-align:center"></div><div id="keysPanel" style="display:none;padding:8px 14px 14px"></div><canvas id="pianoCanvas" width="1400" height="230" style="display:none"></canvas><div id="midiInfo" style="padding:0 14px 12px;color:var(--muted);font-size:13px"></div></div>
  </section>
 </div>
 <div id="statusbar"><span id="status">Ready</span><span style="margin-left:auto">Space: play/pause · C: cycle · M: mixer · Drag regions to move, edges to trim</span></div>
@@ -466,6 +466,66 @@ startSources=function(offset){_startSources4(offset);const beatOffset=offset*bpm
 // Instrument choice sticks to selected MIDI track; recording goes there too
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-inst]');
  if(b&&sel&&sel.type==='midi'){sel.inst=b.dataset.inst;sel.region.querySelector('.rname').textContent=sel.name+' · '+INSTRUMENTS[sel.inst]}});
+
+
+// ---- Rolling features: USB MIDI, MIDI export, undo, tuner, fades, chords ----
+// USB / Bluetooth MIDI keyboard input (Web MIDI)
+async function initWebMidi(){if(!navigator.requestMIDIAccess){status('Web MIDI not supported in this browser - on-screen keyboard still works');return}
+ try{const access=await navigator.requestMIDIAccess();let count=0;
+  const hook=()=>{access.inputs.forEach(input=>{count++;input.onmidimessage=e=>{const[cmd,note,vel]=e.data;
+   if((cmd&0xf0)===0x90&&vel>0){ctx.resume();noteOn(note,vel/127);
+    if(midiRec&&playing)activeNotes().push({note,start:pos()*bpm()/60,dur:.5,vel:vel/127,recording:true,t0:performance.now()})}
+   if((cmd&0xf0)===0x80||((cmd&0xf0)===0x90&&vel===0)){noteOff(note);
+    const rec=activeNotes().find(x=>x.recording&&x.note===note);if(rec){rec.dur=Math.max(.12,(performance.now()-rec.t0)/1000*bpm()/60);delete rec.recording;delete rec.t0;if(sel&&sel.type==='midi')drawMidiRegion(sel);drawRoll()}}
+   if((cmd&0xf0)===0xb0&&note===64)sustain=vel>63}})};
+  hook();access.onstatechange=hook;status(count?'MIDI keyboard connected - play it':'MIDI ready - plug in a USB MIDI keyboard any time')}catch(e){status('MIDI access declined')}}
+$('keysBtn').addEventListener('click',initWebMidi);
+// Export MIDI file (all MIDI tracks + scratch roll)
+function exportMidi(){const ppq=480;const vlq=n=>{const b=[n&0x7f];n>>=7;while(n){b.unshift((n&0x7f)|0x80);n>>=7}return b};
+ const trackBytes=notes=>{const events=[];notes.forEach(n=>{events.push({t:Math.round(n.start*ppq),d:[0x90,n.note,Math.round((n.vel||.85)*127)]});
+   events.push({t:Math.round((n.start+n.dur)*ppq),d:[0x80,n.note,0]})});events.sort((a,b)=>a.t-b.t);
+  let last=0;const out=[];events.forEach(e=>{out.push(...vlq(e.t-last),...e.d);last=e.t});out.push(0,0xff,0x2f,0);return out};
+ const midiTracks=tracks.filter(t=>t.type==='midi'&&t.notes.length);
+ const all=midiTracks.length?midiTracks.map(t=>t.notes):[editedNotes];
+ if(!all.some(n=>n.length))return status('No MIDI notes to export yet');
+ const bytes=[0x4d,0x54,0x68,0x64,0,0,0,6,0,1,(all.length>>8)&255,all.length&255,(ppq>>8)&255,ppq&255];
+ all.forEach(notes=>{const tb=trackBytes(notes);bytes.push(0x4d,0x54,0x72,0x6b,(tb.length>>24)&255,(tb.length>>16)&255,(tb.length>>8)&255,tb.length&255,...tb)});
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'audio/midi'}));a.download='tablet-daw.mid';a.click();status('MIDI exported - open it in Logic')}
+$('exportMidiBtn').onclick=exportMidi;
+// Undo for note edits and track changes (snapshot stack)
+let undoStack=[];
+function snapshot(){undoStack.push(JSON.stringify({notes:editedNotes,tracks:tracks.map(t=>({name:t.name,type:t.type,notes:t.notes,offset:t.offset,trim:t.trim,dur:t.dur}))}));if(undoStack.length>40)undoStack.shift()}
+setInterval(snapshot,15000);
+$('undoBtn').onclick=()=>{const s=undoStack.pop();if(!s)return status('Nothing to undo');const d=JSON.parse(s);editedNotes=d.notes;
+ d.tracks.forEach((st,i)=>{if(tracks[i]){tracks[i].notes=st.notes||[];tracks[i].offset=st.offset;tracks[i].trim=st.trim;tracks[i].dur=st.dur;drawWave(tracks[i]);if(tracks[i].type==='midi')drawMidiRegion(tracks[i])}});
+ drawRoll();status('Undone')};
+// Tuner (mic autocorrelation) for guitar/voice
+let tunerStream=null,tunerRaf=null;
+$('tunerBtn').onclick=async()=>{const panel=$('tunerPanel');
+ if(tunerStream){tunerStream.getTracks().forEach(t=>t.stop());tunerStream=null;cancelAnimationFrame(tunerRaf);panel.style.display='none';return}
+ try{tunerStream=await navigator.mediaDevices.getUserMedia({audio:true});panel.style.display='block';
+  panel.innerHTML='<div style="font-size:64px;font-weight:700" id="tunerNote">–</div><div id="tunerCents" style="color:var(--muted)">Play a string or sing a note</div><div style="height:10px;background:#1c1e21;border-radius:5px;margin:14px auto;max-width:480px;position:relative"><div id="tunerNeedle" style="position:absolute;top:-4px;width:4px;height:18px;background:var(--yellow);left:50%"></div></div>';
+  const src=ctx.createMediaStreamSource(tunerStream),an=ctx.createAnalyser();an.fftSize=4096;src.connect(an);const buf=new Float32Array(an.fftSize);
+  const names=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  const loop=()=>{an.getFloatTimeDomainData(buf);let rms=0;for(const v of buf)rms+=v*v;rms=Math.sqrt(rms/buf.length);
+   if(rms>.01){let best=0,bestCorr=0;for(let lag=20;lag<1200;lag++){let corr=0;for(let i=0;i<buf.length-lag;i+=2)corr+=buf[i]*buf[i+lag];if(corr>bestCorr){bestCorr=corr;best=lag}}
+    if(best){const freq=ctx.sampleRate/best,midi=69+12*Math.log2(freq/440),rounded=Math.round(midi),cents=Math.round((midi-rounded)*100);
+     $('tunerNote').textContent=names[rounded%12]+(Math.floor(rounded/12)-1);
+     $('tunerNote').style.color=Math.abs(cents)<6?'var(--green)':'var(--ink)';
+     $('tunerCents').textContent=freq.toFixed(1)+' Hz · '+(cents>0?'+':'')+cents+' cents';
+     $('tunerNeedle').style.left=(50+cents/2)+'%'}}tunerRaf=requestAnimationFrame(loop)};loop()}
+ catch(e){alert('Microphone access was not granted.')}};
+// Region fades from the Inspector
+const _renderInspector=renderInspector;renderInspector=function(){_renderInspector();if(!sel)return;const t=sel;
+ const div=document.createElement('div');div.className='row';
+ div.innerHTML=`<label>Fade in / out (sec)</label><input type="range" id="iFadeIn" min="0" max="4" step="0.1" value="${t.fadeIn||0}"><input type="range" id="iFadeOut" min="0" max="4" step="0.1" value="${t.fadeOut||0}">`;
+ $('inspBody').appendChild(div);
+ $('iFadeIn').oninput=e=>t.fadeIn=+e.target.value;$('iFadeOut').oninput=e=>t.fadeOut=+e.target.value};
+const _startSources5=startSources;
+startSources=function(offset){_startSources5(offset);tracks.forEach(t=>{if(t.type!=='audio'||(!t.fadeIn&&!t.fadeOut))return;
+ const now=ctx.currentTime,local=offset-t.offset;t.gain.gain.cancelScheduledValues(now);
+ if(t.fadeIn&&local<t.fadeIn){t.gain.gain.setValueAtTime(0,now);t.gain.gain.linearRampToValueAtTime(t.vol,now+(t.fadeIn-local))}
+ if(t.fadeOut){const fadeStart=t.dur-t.fadeOut;if(local<fadeStart)t.gain.gain.setValueAtTime(t.vol,now+Math.max(0,fadeStart-local)),t.gain.gain.linearRampToValueAtTime(0,now+(t.dur-local))}})};
 
 ruler();tick();
 </script></body></html>
