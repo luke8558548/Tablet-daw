@@ -63,16 +63,20 @@ label{color:var(--muted);font-size:13px}input[type=number]{width:58px;background
  <label>Bars <input type="number" id="loopStart" value="1" min="1" style="width:46px">–<input type="number" id="loopEnd" value="5" min="2" style="width:46px"></label>
  <label>Zoom <input type="range" id="zoom" min="24" max="220" value="72"></label>
  <button id="importBtn" class="primary">Import stems / MIDI</button><input type="file" id="files" multiple accept="audio/*,.wav,.aiff,.aif,.mp3,.m4a,.mid,.midi" hidden>
- <button id="demo">Demo</button><button id="mixerBtn">Mixer</button><button id="pianoBtn">Piano Roll</button><button id="exportBtn">Bounce</button>
+ <button id="libraryBtn">Library</button><button id="smartBtn">Smart Controls</button><button id="eqBtn">Channel EQ</button><button id="autoBtn">Automation</button><button id="demo">Demo</button><button id="mixerBtn">Mixer</button><button id="pianoBtn">Piano Roll</button><button id="countBtn" title="Count-in">Count-in</button><button id="markerBtn">+ Marker</button><button id="saveBtn">Save</button><button id="loadBtn">Open</button><button id="exportBtn">Bounce</button>
 </div>
 <div id="main">
+ <aside id="library" style="display:none;width:230px;flex:0 0 230px;background:var(--panel);border-right:1px solid var(--line);padding:12px;overflow:auto"><h3 style="margin:2px 0 10px;font-size:14px;color:var(--muted)">Library</h3><div id="libList"></div><p style="color:var(--muted);font-size:13px;line-height:1.6">Tap a sound to add it as a track. These are generated instruments standing in for Logic's patch library.</p></aside>
  <aside id="inspector"><h3>Inspector</h3><div id="inspBody"><p style="color:var(--muted);font-size:14px;line-height:1.6">Select a track to see its channel settings here.</p></div>
  <h3 style="margin-top:22px">Project</h3><div><span class="chip" id="chipTracks">0 tracks</span><span class="chip">48 kHz</span><span class="chip">24-bit</span></div>
  <h3 style="margin-top:22px">Logic interchange</h3><p style="color:var(--muted);font-size:13px;line-height:1.6">Export stems + MIDI from Logic, or use the Logic Bridge companion in this repo, then import here.</p></aside>
  <section id="arrange">
   <div id="rulerWrap"><div id="corner"><button id="addTrack">+ Track</button><button id="splitBtn" title="Split selected region at playhead">Split</button><button id="dupBtn">Duplicate</button><button id="delBtn">Delete</button></div><div id="ruler"><div id="cycle"></div></div></div>
   <div id="tracks"><div id="playhead"></div><div id="empty">No tracks yet.<br>Import stems exported from Logic, drop audio/MIDI files anywhere, or tap <b>Demo</b>.</div></div>
-  <div id="bottom"><h3 id="bottomTitle">Mixer</h3><div id="mixer"></div><canvas id="pianoCanvas" width="1400" height="230" style="display:none"></canvas><div id="midiInfo" style="padding:0 14px 12px;color:var(--muted);font-size:13px"></div></div>
+  <div id="bottom"><h3 id="bottomTitle">Mixer</h3><div id="mixer"></div><div id="smart" style="display:none;padding:6px 18px 18px"><div style="display:flex;gap:34px;flex-wrap:wrap" id="knobs"></div></div>
+<canvas id="eqCanvas" width="1400" height="230" style="display:none;width:100%;height:230px;background:#1e2023"></canvas>
+<div id="autoPanel" style="display:none;padding:6px 18px 18px;color:var(--muted);font-size:14px;line-height:1.7"></div>
+<canvas id="pianoCanvas" width="1400" height="230" style="display:none"></canvas><div id="midiInfo" style="padding:0 14px 12px;color:var(--muted);font-size:13px"></div></div>
  </section>
 </div>
 <div id="statusbar"><span id="status">Ready</span><span style="margin-left:auto">Space: play/pause · C: cycle · M: mixer · Drag regions to move, edges to trim</span></div>
@@ -97,12 +101,16 @@ function addTrack(name,buffer){const color=COLORS[tracks.length%COLORS.length];
  el.innerHTML=`<div class="head"><div class="icon" style="background:${color}">${name.trim()[0]?.toUpperCase()||'♪'}</div><div class="meta"><b title="${name}">${name}</b><div class="btns"><button class="mute">M</button><button class="solo">S</button><button class="arm" title="Record arm">●</button></div></div><div class="meter"><i></i></div></div><div class="lane"><div class="region" style="background:${color}"><div class="edge l"></div><div class="rname">${name}</div><canvas></canvas><div class="edge r"></div></div></div>`;
  $('empty')?.remove();$('tracks').appendChild(el);
  const gain=ctx.createGain(),pan=ctx.createStereoPanner(),analyser=ctx.createAnalyser();analyser.fftSize=256;
- gain.connect(pan);pan.connect(analyser);analyser.connect(ctx.destination);
+ const eqLow=ctx.createBiquadFilter();eqLow.type='lowshelf';eqLow.frequency.value=200;
+ const eqMid=ctx.createBiquadFilter();eqMid.type='peaking';eqMid.frequency.value=1000;eqMid.Q.value=.9;
+ const eqHigh=ctx.createBiquadFilter();eqHigh.type='highshelf';eqHigh.frequency.value=6000;
+ const comp=ctx.createDynamicsCompressor();comp.threshold.value=-18;comp.ratio.value=3;
+ gain.connect(eqLow).connect(eqMid).connect(eqHigh).connect(comp).connect(pan);pan.connect(analyser);analyser.connect(ctx.destination);
  const verb=ctx.createConvolver();verb.buffer=impulse();const revGain=ctx.createGain();revGain.gain.value=0;gain.connect(verb).connect(revGain).connect(ctx.destination);
  const delay=ctx.createDelay(2);delay.delayTime.value=60/bpm()*0.75;const fb=ctx.createGain();fb.gain.value=.35;const dlyGain=ctx.createGain();dlyGain.gain.value=0;
  gain.connect(delay);delay.connect(fb).connect(delay);delay.connect(dlyGain).connect(ctx.destination);
  const t={name,buffer,color,el,region:el.querySelector('.region'),canvas:el.querySelector('canvas'),meter:el.querySelector('.meter i'),
-  gain,pan,analyser,revGain,dlyGain,src:null,muted:false,solo:false,armed:false,vol:.9,panVal:0,rev:0,dly:0,offset:0,trim:0,dur:buffer.duration};
+  gain,pan,analyser,revGain,dlyGain,eqLow,eqMid,eqHigh,comp,eq:{low:0,mid:0,high:0},auto:[],src:null,muted:false,solo:false,armed:false,vol:.9,panVal:0,rev:0,dly:0,offset:0,trim:0,dur:buffer.duration};
  el.querySelector('.head').onclick=()=>select(t);
  el.querySelector('.mute').onclick=e=>{e.stopPropagation();t.muted=!t.muted;e.target.classList.toggle('on',t.muted);applyMix()};
  el.querySelector('.solo').onclick=e=>{e.stopPropagation();t.solo=!t.solo;e.target.classList.toggle('on',t.solo);applyMix()};
@@ -123,11 +131,14 @@ function renderInspector(){if(!sel)return;const t=sel;
  <div class="row"><label>Pan</label><input type="range" id="iPan" min="-1" max="1" step="0.01" value="${t.panVal}"></div>
  <div class="row"><label>Reverb send</label><input type="range" id="iRev" min="0" max="1" step="0.01" value="${t.rev}"></div>
  <div class="row"><label>Delay send</label><input type="range" id="iDly" min="0" max="1" step="0.01" value="${t.dly}"></div>
+ <div class="row"><label>EQ low / mid / high (dB)</label><input type="range" id="iEqL" min="-15" max="15" step="0.5" value="${t.eq.low}"><input type="range" id="iEqM" min="-15" max="15" step="0.5" value="${t.eq.mid}"><input type="range" id="iEqH" min="-15" max="15" step="0.5" value="${t.eq.high}"></div>
  <p style="color:var(--muted);font-size:13px;line-height:1.6">Starts at bar ${Math.floor(t.offset/barSec())+1} · ${(t.dur).toFixed(1)}s long</p>`;
  $('iVol').oninput=e=>{t.vol=+e.target.value;applyMix();buildMixer()};
  $('iPan').oninput=e=>{t.panVal=+e.target.value;t.pan.pan.value=t.panVal};
  $('iRev').oninput=e=>{t.rev=+e.target.value;t.revGain.gain.value=t.rev*.8};
- $('iDly').oninput=e=>{t.dly=+e.target.value;t.dlyGain.gain.value=t.dly*.6}}
+ $('iDly').oninput=e=>{t.dly=+e.target.value;t.dlyGain.gain.value=t.dly*.6};
+ const eqBind=(id,key,node)=>{$(id).oninput=e=>{t.eq[key]=+e.target.value;node.gain.value=t.eq[key];drawEq()}};
+ eqBind('iEqL','low',t.eqLow);eqBind('iEqM','mid',t.eqMid);eqBind('iEqH','high',t.eqHigh)}
 function updateChips(){$('chipTracks').textContent=tracks.length+' track'+(tracks.length===1?'':'s')}
 function applyMix(){const anySolo=tracks.some(t=>t.solo);tracks.forEach(t=>t.gain.gain.value=(t.muted||(anySolo&&!t.solo))?0:t.vol)}
 function pos(){return playing?startOffset+(ctx.currentTime-startAt):startOffset}
@@ -175,7 +186,9 @@ $('record').onclick=async e=>{if(recorder){recorder.stop();return}
 let bottomMode=null;
 function showBottom(mode){bottomMode=bottomMode===mode?null:mode;$('bottom').style.display=bottomMode?'block':'none';
  $('mixer').style.display=bottomMode==='mixer'?'flex':'none';$('pianoCanvas').style.display=bottomMode==='piano'?'block':'none';
- $('bottomTitle').textContent=bottomMode==='mixer'?'Mixer':'Piano Roll';if(bottomMode==='mixer')buildMixer();if(bottomMode==='piano')drawPiano()}
+ $('smart').style.display=bottomMode==='smart'?'block':'none';$('eqCanvas').style.display=bottomMode==='eq'?'block':'none';$('autoPanel').style.display=bottomMode==='auto'?'block':'none';
+ $('bottomTitle').textContent={mixer:'Mixer',piano:'Piano Roll',smart:'Smart Controls',eq:'Channel EQ',auto:'Automation'}[bottomMode]||'';
+ if(bottomMode==='mixer')buildMixer();if(bottomMode==='piano')drawPiano();if(bottomMode==='smart')buildSmart();if(bottomMode==='eq')drawEq();if(bottomMode==='auto')renderAuto()}
 $('mixerBtn').onclick=()=>showBottom('mixer');$('pianoBtn').onclick=()=>showBottom('piano');
 function buildMixer(){if(bottomMode!=='mixer')return;const m=$('mixer');m.innerHTML='';
  tracks.forEach(t=>{const d=document.createElement('div');d.className='strip';
@@ -225,5 +238,69 @@ $('demo').onclick=()=>{if(tracks.length)return status('Demo loads into an empty 
  addTrack('Drums',demoBuffer('drums'));addTrack('Bass',demoBuffer('bass'));addTrack('Keys',demoBuffer('keys'));addTrack('Lead',demoBuffer('lead'));status('Demo song loaded - press play')};
 document.querySelectorAll('#menubar span[data-m]').forEach(s=>s.onclick=()=>status({file:'Use Import stems / MIDI, or Bounce to export a mixdown.',edit:'Split, duplicate and delete act on the selected track. Drag regions to move, drag edges to trim.',track:'+ Track adds an empty track. Arm a track with ●, then Record.',view:'Mixer and Piano Roll toggle the bottom panel. Inspector is on the left.',help:'Space play/pause, C cycle, M mixer. Import Logic stems + MIDI to start.'}[s.dataset.m]));
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.code==='Space'){e.preventDefault();play()}if(e.key==='c'||e.key==='C')$('cycleBtn').click();if(e.key==='m'||e.key==='M')showBottom('mixer')});
+
+// Library of generated instruments (Logic patch-library stand-in)
+const LIBRARY=[['Studio Drums','drums'],['Fingerstyle Bass','bass'],['Grand Piano','keys'],['Synth Lead','lead'],['Warm Pad','pad'],['Pluck Arp','arp']];
+function libBuffer(kind){if(['drums','bass','keys','lead'].includes(kind))return demoBuffer(kind);
+ const sr=ctx.sampleRate,b=ctx.createBuffer(1,sr*8,sr),d=b.getChannelData(0);
+ for(let i=0;i<d.length;i++){const t=i/sr;
+  if(kind==='pad'){const ch=[[261.6,329.6,392,493.9],[220,261.6,329.6,392]][Math.floor(t/4)%2];d[i]=ch.reduce((s,f)=>s+Math.sin(2*Math.PI*f*t)+.3*Math.sin(2*Math.PI*f*2*t),0)*.05*(.7+.3*Math.sin(2*Math.PI*t/4))}
+  else{const seq=[523.3,659.3,784,1046.5,784,659.3];const f=seq[Math.floor(t*2)%6];d[i]=Math.sin(2*Math.PI*f*t)*.2*Math.exp(-(t%.5)*6)}}
+ return b}
+$('libList').innerHTML=LIBRARY.map(([n],i)=>`<div class="chip" data-lib="${i}" style="display:block;margin:6px 0;cursor:pointer;padding:10px 12px">♪&nbsp; ${n}</div>`).join('');
+document.querySelectorAll('[data-lib]').forEach(el=>el.onclick=()=>{const [n,k]=LIBRARY[+el.dataset.lib];addTrack(n,libBuffer(k));status(n+' added from Library')});
+$('libraryBtn').onclick=e=>{const l=$('library');const show=l.style.display==='none';l.style.display=show?'block':'none';e.target.classList.toggle('on',show)};
+// Smart Controls: macro knobs for the selected track
+function buildSmart(){const k=$('knobs');if(!sel){k.innerHTML='<span style="color:var(--muted)">Select a track first.</span>';return}const t=sel;
+ const macros=[['Tone',0,1,(t.eq.high+15)/30,v=>{t.eq.high=v*30-15;t.eqHigh.gain.value=t.eq.high}],
+  ['Space',0,1,t.rev,v=>{t.rev=v;t.revGain.gain.value=v*.8}],
+  ['Echo',0,1,t.dly,v=>{t.dly=v;t.dlyGain.gain.value=v*.6}],
+  ['Punch',0,1,.5,v=>{t.comp.threshold.value=-6-v*24;t.comp.ratio.value=1+v*7}]];
+ k.innerHTML='';macros.forEach(([name,min,max,val,fn])=>{const d=document.createElement('div');d.style.textAlign='center';
+  d.innerHTML=`<div style="font-size:34px">◉</div><input type="range" min="${min}" max="${max}" step="0.01" value="${val}" style="width:110px"><div style="color:var(--muted);font-size:13px">${name}</div>`;
+  d.querySelector('input').oninput=e=>fn(+e.target.value);k.appendChild(d)});
+ const note=document.createElement('div');note.style.cssText='color:var(--muted);font-size:13px;align-self:center';note.textContent='Controlling: '+t.name;k.appendChild(note)}
+$('smartBtn').onclick=()=>showBottom('smart');$('eqBtn').onclick=()=>showBottom('eq');$('autoBtn').onclick=()=>showBottom('auto');
+// Channel EQ curve
+function drawEq(){const c=$('eqCanvas');if(!c||bottomMode!=='eq')return;const g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);
+ g.strokeStyle='#33363c';for(let i=1;i<8;i++){g.beginPath();g.moveTo(i*c.width/8,0);g.lineTo(i*c.width/8,c.height);g.stroke()}
+ g.beginPath();g.moveTo(0,c.height/2);g.lineTo(c.width,c.height/2);g.stroke();
+ if(!sel){g.fillStyle='#a7abb3';g.font='16px system-ui';g.fillText('Select a track to see its Channel EQ.',20,40);return}
+ const freqs=new Float32Array(256),mag=new Float32Array(256),phase=new Float32Array(256),total=new Float32Array(256).fill(1);
+ for(let i=0;i<256;i++)freqs[i]=20*Math.pow(1000,i/255);
+ [sel.eqLow,sel.eqMid,sel.eqHigh].forEach(n=>{n.getFrequencyResponse(freqs,mag,phase);for(let i=0;i<256;i++)total[i]*=mag[i]});
+ g.strokeStyle='#ffd60a';g.lineWidth=3;g.beginPath();
+ for(let i=0;i<256;i++){const x=i/255*c.width,db=20*Math.log10(total[i]),y=c.height/2-db*(c.height/2/18);i?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();
+ g.fillStyle='#a7abb3';g.font='14px system-ui';g.fillText(sel.name+' — drag EQ sliders in the Inspector',16,24);
+ ['20','100','500','1k','5k','20k'].forEach((s,i)=>g.fillText(s,16+i*(c.width-60)/5,c.height-10))}
+// Volume automation: points at bars, applied on playback
+function renderAuto(){const el=$('autoPanel');if(!sel){el.textContent='Select a track first.';return}const t=sel;
+ el.innerHTML=`<b style="color:var(--ink)">${t.name} — volume automation</b><br>`+
+ (t.auto.length?t.auto.map((a,i)=>`Bar ${a.bar}: ${Math.round(a.value*100)}% <button data-del="${i}">✕</button>`).join(' &nbsp; '):'No points yet.')+
+ `<br><button id="addAuto">Add point at playhead (current volume)</button> <span>Points ramp smoothly during playback.</span>`;
+ el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{t.auto.splice(+b.dataset.del,1);renderAuto()});
+ $('addAuto').onclick=()=>{t.auto.push({bar:Math.floor(pos()/barSec())+1,value:t.vol});t.auto.sort((a,b)=>a.bar-b.bar);renderAuto()}}
+const _startSources2=startSources;
+startSources=function(offset){_startSources2(offset);const anySolo=tracks.some(t=>t.solo);
+ tracks.forEach(t=>{if(!t.auto.length||t.muted||(anySolo&&!t.solo))return;const now=ctx.currentTime;t.gain.gain.cancelScheduledValues(now);
+  t.auto.forEach(a=>{const at=(a.bar-1)*barSec();if(at>=offset)t.gain.gain.linearRampToValueAtTime(a.value,now+(at-offset))})})};
+// Markers
+let markers=[];$('markerBtn').onclick=()=>{const bar=Math.floor(pos()/barSec())+1;markers.push(bar);markers.sort((a,b)=>a-b);status('Marker at bar '+bar+' ('+markers.length+' total). Press . for next marker.')};
+addEventListener('keydown',e=>{if(e.key==='.'){const cur=pos()/barSec()+1;const next=markers.find(m=>m>cur+.01)||markers[0];if(next)seek((next-1)*barSec())}});
+// Count-in: one bar of clicks before playback starts
+let countIn=false;$('countBtn').onclick=e=>{countIn=!countIn;e.target.classList.toggle('on',countIn)};
+const _play=play;play=async function(){if(!playing&&countIn){await ctx.resume();status('Count-in...');for(let i=0;i<4;i++)click(ctx.currentTime+.05+i*60/bpm(),i===0);
+ await new Promise(r=>setTimeout(r,4*60/bpm()*1000))}return _play()};
+$('play').onclick=()=>play();
+// Save / open project (settings, layout, automation; demo/library sounds regenerate)
+$('saveBtn').onclick=()=>{const data={name:$('projName').textContent,bpm:bpm(),tracks:tracks.map(t=>({name:t.name,vol:t.vol,panVal:t.panVal,rev:t.rev,dly:t.dly,eq:t.eq,offset:t.offset,trim:t.trim,dur:t.dur,muted:t.muted,auto:t.auto,lib:(LIBRARY.find(([n])=>n===t.name)||[])[1]||null,demo:{Drums:'drums',Bass:'bass',Keys:'keys',Lead:'lead'}[t.name]||null}))};
+ localStorage.setItem('tabletdaw-project',JSON.stringify(data));status('Project saved in this browser ('+tracks.length+' tracks). Imported audio files need re-importing after reopening.')};
+$('loadBtn').onclick=()=>{const raw=localStorage.getItem('tabletdaw-project');if(!raw)return status('No saved project in this browser yet.');
+ const data=JSON.parse(raw);tracks.forEach(t=>{stopSrc(t);t.el.remove()});tracks=[];sel=null;$('bpm').value=data.bpm;$('lcdTempo').textContent=data.bpm+' BPM';$('projName').textContent=data.name||'Untitled Project';
+ data.tracks.forEach(s=>{const kind=s.lib||s.demo;const buf=kind?libBuffer(kind):ctx.createBuffer(1,ctx.sampleRate*8,ctx.sampleRate);const t=addTrack(s.name,buf);
+  Object.assign(t,{vol:s.vol,panVal:s.panVal,rev:s.rev,dly:s.dly,eq:s.eq,offset:s.offset,trim:s.trim,dur:Math.min(s.dur,buf.duration),muted:s.muted,auto:s.auto||[]});
+  t.pan.pan.value=t.panVal;t.revGain.gain.value=t.rev*.8;t.dlyGain.gain.value=t.dly*.6;t.eqLow.gain.value=t.eq.low;t.eqMid.gain.value=t.eq.mid;t.eqHigh.gain.value=t.eq.high;drawWave(t)});
+ applyMix();ruler();status('Project opened: '+data.tracks.length+' tracks')};
+
 ruler();tick();
 </script></body></html>
